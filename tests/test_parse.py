@@ -56,7 +56,8 @@ def test_enrich_and_clean():
     events = parse.stop_events([feed(1000, [("T1", 1, 1100, 0), ("T1", 2, 1300, 400),
                                             ("T1", 3, 1500, 99999)])])
     trips = pd.DataFrame({"trip_id": ["T1"], "route_id": ["R"], "direction_id": ["0"],
-                          "route_short_name": ["801"], "route_long_name": [""]})
+                          "route_short_name": ["801"], "route_long_name": [""],
+                          "route_type": ["700"]})
     stops = pd.DataFrame({"stop_id": ["S1", "S2", "S3"], "stop_name": ["A", "B", "C"],
                           "stop_lat": [59.8] * 3, "stop_lon": [17.6] * 3})
     df, rep = build.clean(build.enrich(events, trips, stops, None))

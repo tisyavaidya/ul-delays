@@ -39,6 +39,14 @@ def bootstrap_diff(a: pd.Series, b: pd.Series, n: int = 2000, seed: int = 0) -> 
     return float(a_days.mean() - b_days.mean()), *np.percentile(diffs, [2.5, 97.5])
 
 
+def _propagation(df: pd.DataFrame) -> pd.DataFrame:
+    """Mean/median delay by position along the trip, in 10% bins."""
+    d = df[["trip_id", "start_date", "stop_sequence", "delay_min"]]
+    pos = d.groupby(["trip_id", "start_date"])["stop_sequence"].rank(pct=True)
+    pos_bin = (pos * 10).clip(upper=9.999).astype(int) * 10
+    return d.groupby(pos_bin)["delay_min"].agg(["mean", "median"])
+
+
 def _style(ax, title, xlabel="", ylabel=""):
     ax.set_title(title, loc="left", fontsize=12, fontweight="bold")
     ax.set_xlabel(xlabel)
@@ -86,10 +94,7 @@ def make_figures(df: pd.DataFrame) -> dict[str, str]:
     save(fig, "lines_ranked")
 
     # 4. Delay builds up along a trip
-    d = df.dropna(subset=["stop_sequence"])
-    d = d.assign(pos=d.groupby(["trip_id", "start_date"])["stop_sequence"].rank(pct=True))
-    d["pos_bin"] = (d["pos"] * 10).clip(upper=9.999).astype(int) * 10
-    prop = d.groupby("pos_bin")["delay_min"].agg(["mean", "median"])
+    prop = _propagation(df)
     fig, ax = plt.subplots(figsize=(8, 4))
     ax.plot(prop.index, prop["mean"], marker="o", color=BLUE, label="mean")
     ax.plot(prop.index, prop["median"], marker="o", color=GREY, label="median")
@@ -100,7 +105,9 @@ def make_figures(df: pd.DataFrame) -> dict[str, str]:
     # 5. Weather
     if "temp_c" in df:
         w = df.dropna(subset=["temp_c"]).copy()
-        w["temp_bin"] = pd.cut(w["temp_c"], [-30, -10, -5, 0, 5, 10, 15, 35])
+        w["temp_bin"] = pd.cut(w["temp_c"], [-40, -10, -5, 0, 5, 10, 15, 40],
+                               labels=["below −10", "−10 to −5", "−5 to 0", "0 to 5",
+                                       "5 to 10", "10 to 15", "above 15"])
         t = w.groupby("temp_bin", observed=True)["late"].agg(["mean", "size"])
         t = t[t["size"] >= 500]
         fig, ax = plt.subplots(figsize=(8, 4))
@@ -114,7 +121,7 @@ def findings(df: pd.DataFrame, clean_report: dict) -> str:
     """Write the headline numbers as markdown, computed from the data."""
     days = df["date"].nunique()
     lines = punctuality(df, "route_short_name", min_n=1000).sort_values("late_pct")
-    hours = punctuality(df[~df["is_weekend"]], "hour", min_n=200)
+    hours = punctuality(df[~df["is_weekend"] & df["hour"].between(6, 22)], "hour", min_n=200)
     out = [
         "# Findings",
         "",
@@ -131,7 +138,7 @@ def findings(df: pd.DataFrame, clean_report: dict) -> str:
         f"early: **{df['early'].mean():.1%}**.",
         f"- Median delay **{df['delay_min'].median():.1f} min**, 90th percentile "
         f"**{df['delay_min'].quantile(0.9):.1f} min**.",
-        f"- Worst weekday hour: **{hours['late_pct'].idxmax()}:00** "
+        f"- Worst weekday hour (06–22): **{hours['late_pct'].idxmax()}:00** "
         f"({hours['late_pct'].max():.1f}% late); best: **{hours['late_pct'].idxmin()}:00** "
         f"({hours['late_pct'].min():.1f}%).",
     ]
@@ -146,6 +153,24 @@ def findings(df: pd.DataFrame, clean_report: dict) -> str:
             diff, lo, hi = bootstrap_diff(wet, dry)
             out.append(f"- Hours with precipitation vs dry hours: late share differs by "
                        f"**{diff * 100:+.1f} pp** (95% day-level bootstrap CI {lo * 100:+.1f} to {hi * 100:+.1f}).")
+    svc = punctuality(df, "service")
+    out.append("- City vs regional lines: " + "; ".join(
+        f"{k} **{r.on_time_pct:.1f}%** on time, {r.late_pct:.1f}% late (median {r.median_delay_min:.1f} min)"
+        for k, r in svc.iterrows()) + ".")
+    if "is_snowy" in df:
+        daily = df.set_index("date")
+        snow = daily[daily["is_snowy"] == True]["late"].astype(float)  # noqa: E712
+        other = daily[(daily["is_snowy"] == False) & daily["temp_c"].notna()]["late"].astype(float)  # noqa: E712
+        if snow.index.nunique() >= 3:
+            diff, lo, hi = bootstrap_diff(snow, other)
+            out.append(f"- Snowfall hours vs all other hours: late share differs by **{diff * 100:+.1f} pp** "
+                       f"(95% CI {lo * 100:+.1f} to {hi * 100:+.1f}; {snow.index.nunique()} days with snowfall).")
+    prop = _propagation(df)["mean"]
+    peak = prop.idxmax()
+    out.append(f"- Delay builds along the route, from a mean of **{prop.iloc[0]:.1f} min** at the start of a "
+               f"trip to **{prop.max():.1f} min** around {peak}–{peak + 10}% of the way, then falls to "
+               f"**{prop.iloc[-1]:.1f} min** over the final stretch, consistent with recovery time built "
+               f"into the end of the timetable.")
     out += ["", "## Punctuality by line", "",
             lines.round(1).to_markdown() if len(lines) else "_not enough data_"]
     return "\n".join(out) + "\n"

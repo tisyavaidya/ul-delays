@@ -17,7 +17,7 @@ from . import config
 log = logging.getLogger(__name__)
 
 
-def _download(url: str, params: dict, dest: Path, max_wait_s: int = 600) -> Path | None:
+def _download(url: str, params: dict, dest: Path, max_wait_s: int = 1800) -> Path | None:
     if dest.exists() and dest.stat().st_size > 0:
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -31,7 +31,8 @@ def _download(url: str, params: dict, dest: Path, max_wait_s: int = 600) -> Path
                     fh.write(chunk)
             tmp.rename(dest)
             return dest
-        if r.status_code == 202:  # archive is being prepared
+        # 202: archive is being prepared; 429/5xx: server busy, back off and retry
+        if r.status_code in (202, 429, 500, 502, 503, 504):
             time.sleep(delay)
             waited += delay
             delay = min(delay * 2, 60)
@@ -44,17 +45,17 @@ def _download(url: str, params: dict, dest: Path, max_wait_s: int = 600) -> Path
     return None
 
 
-def download_rt_hour(day: date, hour: int) -> Path | None:
-    """Download one hour of TripUpdates snapshots (a .7z of protobuf files)."""
+def download_rt_day(day: date) -> Path | None:
+    """Download a full day of TripUpdates snapshots (a .7z of ~6000 protobuf files)."""
     url = f"{config.KODA_BASE}/gtfs-rt/{config.KODA_OPERATOR}/{config.KODA_FEED}"
-    dest = config.RAW / "rt" / f"{day:%Y-%m-%d}" / f"{config.KODA_FEED}_{hour:02d}.7z"
-    params = {"date": f"{day:%Y-%m-%d}", "hour": hour, "key": config.koda_key()}
+    dest = config.RAW / "rt" / f"{config.KODA_FEED}_{day:%Y-%m-%d}.7z"
+    params = {"date": f"{day:%Y-%m-%d}", "key": config.koda_key()}
     return _download(url, params, dest)
 
 
 def download_static(day: date) -> Path | None:
     """Download the static GTFS feed (routes, trips, stops) valid on `day`."""
     url = f"{config.KODA_BASE}/gtfs-static/{config.KODA_OPERATOR}"
-    dest = config.RAW / "static" / f"{day:%Y-%m-%d}.7z"
+    dest = config.RAW / "static" / f"{day:%Y-%m-%d}.zip"
     params = {"date": f"{day:%Y-%m-%d}", "key": config.koda_key()}
     return _download(url, params, dest)

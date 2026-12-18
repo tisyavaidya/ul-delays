@@ -12,7 +12,7 @@ import argparse
 import json
 import logging
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -33,39 +33,49 @@ def daterange(a: date, b: date):
 
 
 def cmd_download(args):
-    hours = range(args.first_hour, args.last_hour + 1)
-    jobs = [(d, h) for d in daterange(args.start, args.end) for h in hours]
-    log.info("Downloading %d hourly archives", len(jobs))
+    days = list(daterange(args.start, args.end))
+    log.info("Downloading %d daily archives", len(days))
     with ThreadPoolExecutor(args.workers) as ex:
-        done = list(ex.map(lambda j: koda.download_rt_hour(*j), jobs))
-    log.info("Got %d/%d archives", sum(p is not None for p in done), len(jobs))
-    koda.download_static(args.start)
+        done = list(ex.map(koda.download_rt_day, days))
+    log.info("Got %d/%d archives", sum(p is not None for p in done), len(days))
+    for d in daterange(args.start, args.end):  # one timetable per week
+        if (d - args.start).days % 7 == 0:
+            koda.download_static(d)
+
+
+def _parse_one(a: Path) -> str:
+    out = EVENTS / f"{a.stem}.parquet"
+    if out.exists():
+        return f"{a.name}: cached"
+    try:
+        df = parse.parse_archive(a)
+    except Exception as e:  # a corrupt archive should not stop the run
+        return f"{a.name}: SKIPPED ({e})"
+    df.to_parquet(out, index=False)
+    return f"{a.name}: {len(df):,} events"
 
 
 def cmd_parse(args):
     EVENTS.mkdir(parents=True, exist_ok=True)
-    archives = sorted((config.RAW / "rt").rglob("*.7z"))
-    for i, a in enumerate(archives, 1):
-        out = EVENTS / f"{a.parent.name}_{a.stem}.parquet"
-        if out.exists():
-            continue
-        try:
-            df = parse.parse_archive(a)
-        except Exception as e:  # a corrupt archive should not stop the run
-            log.warning("Skipping %s: %s", a, e)
-            continue
-        df.to_parquet(out, index=False)
-        log.info("[%d/%d] %s -> %d events", i, len(archives), a.name, len(df))
+    archives = sorted((config.RAW / "rt").glob("*.7z"))
+    with ProcessPoolExecutor(args.workers) as ex:
+        for i, msg in enumerate(ex.map(_parse_one, archives), 1):
+            log.info("[%d/%d] %s", i, len(archives), msg)
 
 
 def cmd_build(args):
     parts = sorted(EVENTS.glob("*.parquet"))
     events = pd.concat([pd.read_parquet(p) for p in parts], ignore_index=True)
-    # The same stop event can appear in two hourly files around the boundary.
+    # The same stop event can appear in two daily files around midnight.
     events = (events.sort_values("feed_ts")
               .drop_duplicates(["trip_id", "start_date", "stop_sequence"], keep="last"))
-    static_archive = sorted((config.RAW / "static").glob("*.7z"))[-1]
-    trips, stops = static.lookup_tables(static_archive)
+    # Keep only service days whose own archive was parsed; edge days such as the
+    # evening before the first file, or a day whose archive was corrupt, are partial.
+    complete = {p.stem.split("_")[-1].replace("-", "") for p in parts}
+    dropped = events.loc[~events["start_date"].isin(complete), "start_date"].unique()
+    log.info("Dropping partial service days: %s", sorted(dropped))
+    events = events[events["start_date"].isin(complete)]
+    trips, stops = static.lookup_tables_many(sorted((config.RAW / "static").glob("*.zip")))
     ts = pd.to_datetime(events["event_ts"], unit="s", utc=True)
     weather = smhi.hourly_weather(ts.min().floor("h"), ts.max().ceil("h"))
     df = build.enrich(events, trips, stops, weather)
@@ -101,8 +111,6 @@ def main():
     p.add_argument("step", choices=["download", "parse", "build", "report", "all"])
     p.add_argument("--start", type=date.fromisoformat)
     p.add_argument("--end", type=date.fromisoformat)
-    p.add_argument("--first-hour", type=int, default=0)
-    p.add_argument("--last-hour", type=int, default=23)
     p.add_argument("--workers", type=int, default=3)
     args = p.parse_args()
     steps = ["download", "parse", "build", "report"] if args.step == "all" else [args.step]

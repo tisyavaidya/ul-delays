@@ -27,7 +27,7 @@ GRACE_S = 60
 
 def _iter_pb_bytes(archive: Path) -> Iterator[bytes]:
     """Yield the raw bytes of every protobuf file inside a .7z or .zip archive."""
-    if archive.suffix == ".zip":
+    if zipfile.is_zipfile(archive):
         with zipfile.ZipFile(archive) as zf:
             for name in sorted(zf.namelist()):
                 if name.endswith(".pb"):
