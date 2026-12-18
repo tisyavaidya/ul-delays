@@ -6,6 +6,8 @@
 
 An end-to-end data science project on **4.8 million real bus departures** in Uppsala County: raw GTFS-Realtime archives from Trafiklab, joined with hourly SMHI weather, cleaned, analysed and served as an interactive Streamlit dashboard.
 
+📓 **Full walkthrough: [`notebooks/ul_delays.ipynb`](notebooks/ul_delays.ipynb)**. It covers the raw feed, how predictions become observations, data cleaning, punctuality, routes, weather with a day-level bootstrap, and a stop map, with all outputs included.
+
 ![Dashboard](reports/figures/dashboard.png)
 
 ## Key findings
@@ -50,6 +52,7 @@ SMHI Open Data  ──►  hourly temp / wind / precipitation (Uppsala Aut)  ─
 
 ## Data quality notes
 
+- **KoDa file names are in local time** despite their "Z" (UTC) suffix. The pipeline uses only the timestamps inside the messages, so the analysis is unaffected.
 - **6 Nov 2026 is missing.** Trafiklab's archive for that day is corrupt (invalid 7z header, also after re-downloading), so the day is excluded.
 - **Mid-December timetable change.** In the last days of the period, trip counts jump: on Monday 14 Dec, city lines 1 and 5–10 run 70–150 more trips than on the Monday before, and some regional lines appear or disappear. This is in the timetable itself, not a data error.
 - 2.5% of stop events had no timetable match and 0.8% had stale predictions. Both are dropped and counted.
@@ -63,6 +66,7 @@ pip install -r requirements.txt
 cp .env.example .env          # add a free KoDa key from trafiklab.se
 
 python scripts/pipeline.py all --start 2026-11-01 --end 2026-12-14   # download → parse → build → report
+jupyter lab notebooks/ul_delays.ipynb   # the analysis walkthrough
 streamlit run app/streamlit_app.py
 pytest
 ```
@@ -79,6 +83,7 @@ src/uldelays/
   static.py      static GTFS: lines, stops, vehicle types
   build.py       joins, service dates, cleaning, city/regional labels
   analysis.py    punctuality tables, day-level bootstrap, figures
+notebooks/            step-by-step analysis (start here)
 scripts/pipeline.py   CLI for the whole pipeline
 app/streamlit_app.py  interactive dashboard
 tests/                unit tests on hand-built GTFS-RT feeds

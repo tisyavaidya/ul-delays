@@ -8,3 +8,4 @@ tabulate>=0.9
 streamlit>=1.45
 plotly>=6.0
 pytest>=7
+jupyterlab>=4.0
