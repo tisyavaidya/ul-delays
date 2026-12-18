@@ -90,4 +90,4 @@ reports/              findings and figures
 - [Trafiklab – KoDa](https://www.trafiklab.se/api/trafiklab-apis/koda/), historical GTFS and GTFS-Realtime for UL (Upplands Lokaltrafik)
 - [SMHI Open Data – meteorological observations](https://opendata.smhi.se/), station 97510 Uppsala Aut
 
-Built by **Tisya Vaidya** (MSc Data Science, Uppsala University) as a portfolio project around the course *Introduction to Data Science*.
+
