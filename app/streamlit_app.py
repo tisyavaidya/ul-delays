@@ -52,27 +52,29 @@ by_hour = f.groupby("hour")[["n", "late"]].sum()
 by_hour["late_pct"] = by_hour["late"] / by_hour["n"] * 100
 left.plotly_chart(px.line(by_hour.reset_index(), x="hour", y="late_pct", markers=True,
                           labels={"late_pct": "% late", "hour": "hour of day"},
-                          title="Late departures by hour"), use_container_width=True)
+                          title="Late departures by hour"), width="stretch")
 
 daily = f.groupby("date")[["n", "late"]].sum()
 daily["late_pct"] = daily["late"] / daily["n"] * 100
 right.plotly_chart(px.bar(daily.reset_index(), x="date", y="late_pct",
                           labels={"late_pct": "% late"}, title="Late departures per day"),
-                   use_container_width=True)
+                   width="stretch")
 
 by_line = f.groupby("route_short_name")[["n", "late"]].sum()
 by_line = by_line[by_line["n"] >= 500]
 by_line["late_pct"] = by_line["late"] / by_line["n"] * 100
 by_line = by_line.sort_values("late_pct", ascending=False).head(20).reset_index()
-st.plotly_chart(px.bar(by_line, x="route_short_name", y="late_pct",
-                       labels={"late_pct": "% late", "route_short_name": "line"},
-                       title="Least punctual lines (min. 500 departures)"),
-                use_container_width=True)
+by_line["route_short_name"] = by_line["route_short_name"].astype(str)
+fig = px.bar(by_line, x="route_short_name", y="late_pct",
+             labels={"late_pct": "% late", "route_short_name": "line"},
+             title="Least punctual lines (min. 500 departures)")
+fig.update_xaxes(type="category")
+st.plotly_chart(fig, width="stretch")
 
 st.subheader("Where are buses late?")
 s = stops.assign(late_pct=stops["late_pct"] * 100)
-st.plotly_chart(px.scatter_mapbox(s, lat="lat", lon="lon", color="late_pct", size="n",
+st.plotly_chart(px.scatter_map(s, lat="lat", lon="lon", color="late_pct", size="n",
                                   hover_name="stop_name", color_continuous_scale="OrRd",
-                                  zoom=11, height=550, mapbox_style="carto-positron",
+                                  zoom=11, height=550, map_style="carto-positron",
                                   labels={"late_pct": "% late"}),
-                use_container_width=True)
+                width="stretch")
