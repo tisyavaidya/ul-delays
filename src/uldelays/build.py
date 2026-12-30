@@ -52,6 +52,28 @@ def classify_lines(df: pd.DataFrame, radius_km: float = 7.0) -> pd.Series:
 
 def clean(df: pd.DataFrame, max_abs_delay_s: int = 3 * 3600) -> tuple[pd.DataFrame, dict]:
     """Drop rows that cannot be real and report what was removed."""
+    df, report = filter_rows(df, max_abs_delay_s)
+    df = df.assign(service=df["route_short_name"].map(classify_lines(df)))
+    return df, report
+
+
+# Columns kept in the analysis table (the rest are only needed while building it).
+KEEP = ["trip_id", "start_date", "stop_sequence", "event_ts", "delay_s", "route_short_name",
+        "stop_name", "stop_lat", "stop_lon", "event_time", "date", "weekday", "is_weekend", "hour",
+        "delay_min", "on_time", "late", "early", "delay_added_s", "temp_c", "wind_ms", "precip_mm",
+        "is_snowy"]
+
+
+def slim(df: pd.DataFrame) -> pd.DataFrame:
+    """Keep the analysis columns and store floats as float32 to save memory."""
+    df = df[[c for c in KEEP if c in df]].copy()
+    for c in df.select_dtypes("float64"):
+        df[c] = df[c].astype("float32")
+    return df
+
+
+def filter_rows(df: pd.DataFrame, max_abs_delay_s: int = 3 * 3600) -> tuple[pd.DataFrame, dict]:
+    """Row-level filters (no cross-day information needed), with counts."""
     report = {"rows_in": len(df)}
     unmatched = df["route_short_name"].isna()
     report["no_timetable_match"] = int(unmatched.sum())
@@ -66,6 +88,5 @@ def clean(df: pd.DataFrame, max_abs_delay_s: int = 3 * 3600) -> tuple[pd.DataFra
     stale = df["lead_s"] > 30 * 60  # last prediction made >30 min before the event
     report["stale_prediction"] = int(stale.sum())
     df = df[~stale]
-    df = df.assign(service=df["route_short_name"].map(classify_lines(df)))
     report["rows_out"] = len(df)
     return df, report

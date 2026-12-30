@@ -37,8 +37,9 @@ def _download(url: str, params: dict, dest: Path, max_wait_s: int = 1800) -> Pat
             waited += delay
             delay = min(delay * 2, 60)
             continue
-        if r.status_code == 404:
-            log.warning("No data for %s %s", url, params.get("date"))
+        # KoDa answers 400 "does not exist" for days missing from its archive.
+        if r.status_code == 404 or (r.status_code == 400 and "does not exist" in r.text):
+            log.warning("No data in KoDa for %s", params.get("date"))
             return None
         r.raise_for_status()
     log.error("Timed out waiting for %s %s", url, params)
