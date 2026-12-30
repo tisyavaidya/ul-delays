@@ -128,7 +128,9 @@ def findings(df: pd.DataFrame, clean_report: dict) -> str:
         f"Data: **{len(df):,} stop events** on **{df['trip_id'].nunique():,} trips** over "
         f"**{days} days** ({df['date'].min()} to {df['date'].max()}), "
         f"{df['route_short_name'].nunique()} lines.",
-        f"Cleaning removed {clean_report['implausible_delay']:,} implausible delays and "
+        f"Cleaning removed {clean_report['no_timetable_match']:,} events with no timetable match, "
+        f"{clean_report['not_bus']:,} non-bus events (ferries, dial-a-ride), "
+        f"{clean_report['implausible_delay']:,} implausible delays and "
         f"{clean_report['stale_prediction']:,} events with stale predictions "
         f"({clean_report['rows_in']:,} → {clean_report['rows_out']:,} rows).",
         "",
@@ -153,17 +155,27 @@ def findings(df: pd.DataFrame, clean_report: dict) -> str:
             diff, lo, hi = bootstrap_diff(wet, dry)
             out.append(f"- Hours with precipitation vs dry hours: late share differs by "
                        f"**{diff * 100:+.1f} pp** (95% day-level bootstrap CI {lo * 100:+.1f} to {hi * 100:+.1f}).")
+    month = pd.to_datetime(df["date"].astype(str)).dt.month
+    season = pd.Series(np.where(month.isin([6, 7, 8]), "summer (Jun–Aug)", "autumn (Nov–Dec)"), index=df.index)
+    if season.nunique() > 1:
+        ss = punctuality(df.assign(season=season), "season")
+        out.append("- By season: " + "; ".join(
+            f"{k} **{r.on_time_pct:.1f}%** on time, {r.late_pct:.1f}% late" for k, r in ss.iterrows()) + ".")
     svc = punctuality(df, "service")
     out.append("- City vs regional lines: " + "; ".join(
         f"{k} **{r.on_time_pct:.1f}%** on time, {r.late_pct:.1f}% late (median {r.median_delay_min:.1f} min)"
         for k, r in svc.iterrows()) + ".")
     if "is_snowy" in df:
-        daily = df.set_index("date")
+        # Compare within the snow season only: summer hours are snow-free *and*
+        # more punctual for other reasons (light, temperature), which would
+        # inflate a naive snowy-vs-other comparison. The model controls for this.
+        winter = pd.to_datetime(df["date"].astype(str)).dt.month.isin([11, 12, 1, 2, 3]).values
+        daily = df[winter].set_index("date")
         snow = daily[daily["is_snowy"] == True]["late"].astype(float)  # noqa: E712
         other = daily[(daily["is_snowy"] == False) & daily["temp_c"].notna()]["late"].astype(float)  # noqa: E712
         if snow.index.nunique() >= 3:
             diff, lo, hi = bootstrap_diff(snow, other)
-            out.append(f"- Snowfall hours vs all other hours: late share differs by **{diff * 100:+.1f} pp** "
+            out.append(f"- Snowfall hours vs other Nov–Dec hours: late share differs by **{diff * 100:+.1f} pp** "
                        f"(95% CI {lo * 100:+.1f} to {hi * 100:+.1f}; {snow.index.nunique()} days with snowfall).")
     prop = _propagation(df)["mean"]
     peak = prop.idxmax()

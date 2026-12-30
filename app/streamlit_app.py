@@ -18,12 +18,14 @@ agg, stops = load()
 agg["date"] = pd.to_datetime(agg["date"])
 
 st.title("🚌 Is UL late?")
-st.caption("Punctuality of Uppsala's UL buses, from Trafiklab's historical real-time feed "
-           "joined with SMHI weather. On time = no more than 1 min early or 3 min late.")
+st.caption("Punctuality of Uppsala's UL buses: 12.8 million departures (Jun–Aug and Nov–Dec 2026) from "
+           "Trafiklab's historical real-time feed, joined with SMHI weather. "
+           "On time = no more than 1 min early or 3 min late.")
 
 with st.sidebar:
     lines = sorted(agg["route_short_name"].dropna().unique(), key=lambda x: (len(str(x)), str(x)))
     pick = st.multiselect("Lines", lines, help="Leave empty for all lines")
+    season = st.radio("Season", ["All", "Summer (Jun–Aug)", "Autumn (Nov–Dec)"])
     day_type = st.radio("Days", ["All", "Weekdays", "Weekends"], horizontal=True)
     d0, d1 = agg["date"].min().date(), agg["date"].max().date()
     rng = st.date_input("Date range", (d0, d1), min_value=d0, max_value=d1)
@@ -31,6 +33,9 @@ with st.sidebar:
 f = agg
 if pick:
     f = f[f["route_short_name"].isin(pick)]
+if season != "All":
+    summer = f["date"].dt.month.isin([6, 7, 8])
+    f = f[summer] if season.startswith("Summer") else f[~summer]
 if day_type != "All":
     f = f[f["is_weekend"] == (day_type == "Weekends")]
 if isinstance(rng, tuple) and len(rng) == 2:
